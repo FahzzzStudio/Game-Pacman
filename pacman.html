@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man Game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #000;
+            font-family: Arial, sans-serif;
+            color: #fff;
+        }
+        canvas {
+            border: 2px solid #fff;
+            background-color: #000;
+        }
+        #score {
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+        #instructions {
+            margin-top: 10px;
+            font-size: 14px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="score">Skor: 0</div>
+    <canvas id="gameCanvas" width="400" height="400"></canvas>
+    <div id="instructions">Gunakan tombol panah untuk menggerakkan Pac-Man</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+
+        // Konstanta game
+        const CELL_SIZE = 20;
+        const ROWS = 20;
+        const COLS = 20;
+
+        // Variabel game
+        let score = 0;
+        let gameRunning = true;
+
+        // Posisi dan arah Pac-Man
+        let pacman = {
+            x: 1,
+            y: 1,
+            direction: { x: 0, y: 0 },
+            nextDirection: { x: 0, y: 0 },
+            angle: 0,
+            mouthOpen: true
+        };
+
+        // Array untuk menyimpan multiple ghosts
+        let ghosts = [
+            {
+                x: 18,
+                y: 18,
+                direction: { x: -1, y: 0 },
+                speed: 0.04,
+                color: '#FF0000'
+            },
+            {
+                x: 1,
+                y: 18,
+                direction: { x: 1, y: 0 },
+                speed: 0.04,
+                color: '#FF00FF'
+            },
+            {
+                x: 18,
+                y: 1,
+                direction: { x: -1, y: 0 },
+                speed: 0.04,
+                color: '#00FFFF'
+            },
+            {
+                x: 9,
+                y: 9,
+                direction: { x: 0, y: 1 },
+                speed: 0.04,
+                color: '#FFA500'
+            }
+        ];
+
+        // Grid dinding (1 = dinding, 0 = jalan)
+        const walls = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,1,0,1,1,0,1,1,1,0,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,0,1,1,1,1,1,1,0,1,0,1,1,0,1],
+            [1,0,0,0,0,1,0,0,0,1,1,0,0,0,1,0,0,0,0,1],
+            [1,1,1,1,0,1,1,1,0,1,1,0,1,1,1,0,1,1,1,1],
+            [0,0,0,1,0,1,0,0,0,0,0,0,0,0,1,0,1,0,0,0],
+            [1,1,1,1,0,1,0,1,1,0,0,1,1,0,1,0,1,1,1,1],
+            [0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0],
+            [0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0],
+            [1,1,1,1,0,1,0,1,1,1,1,1,1,0,1,0,1,1,1,1],
+            [0,0,0,1,0,1,0,0,0,0,0,0,0,0,1,0,1,0,0,0],
+            [1,1,1,1,0,1,0,1,1,1,1,1,1,0,1,0,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,1,0,1,1,0,1,1,1,0,1,1,0,1],
+            [1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1],
+            [1,1,0,1,0,1,0,1,1,1,1,1,1,0,1,0,1,0,1,1],
+            [1,0,0,0,0,1,0,0,0,1,1,0,0,0,1,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        // Array untuk menyimpan pellet
+        let pellets = [];
+
+        // Inisialisasi pellet di semua posisi yang bukan dinding
+        function initPellets() {
+            pellets = [];
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    if (walls[y][x] === 0) {
+                        pellets.push({ x: x, y: y });
+                    }
+                }
+            }
+        }
+
+        // Fungsi untuk menggambar dinding
+        function drawWalls() {
+            ctx.fillStyle = '#0000FF';
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    if (walls[y][x] === 1) {
+                        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+                    }
+                }
+            }
+        }
+
+        // Fungsi untuk menggambar pellet
+        function drawPellets() {
+            ctx.fillStyle = '#FFFF00';
+            pellets.forEach(pellet => {
+                ctx.beginPath();
+                ctx.arc(
+                    pellet.x * CELL_SIZE + CELL_SIZE / 2,
+                    pellet.y * CELL_SIZE + CELL_SIZE / 2,
+                    2,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fill();
+            });
+        }
+
+        // Fungsi untuk menggambar Pac-Man
+        function drawPacman() {
+            ctx.fillStyle = '#FFFF00';
+            ctx.beginPath();
+            const centerX = pacman.x * CELL_SIZE + CELL_SIZE / 2;
+            const centerY = pacman.y * CELL_SIZE + CELL_SIZE / 2;
+            const radius = CELL_SIZE / 2 - 2;
+            
+            // Animasi mulut membuka dan menutup
+            pacman.angle += 0.15;
+            if (pacman.angle > Math.PI * 2) pacman.angle = 0;
+            
+            const mouthOpen = 0.3 + Math.abs(Math.sin(pacman.angle)) * 0.2; // Mulut membuka/menutup
+            
+            // Menghitung sudut mulut berdasarkan arah gerakan
+            let rotation = 0;
+            if (pacman.direction.x === 1) {
+                // Menghadap kanan
+                rotation = 0;
+            } else if (pacman.direction.x === -1) {
+                // Menghadap kiri
+                rotation = Math.PI;
+            } else if (pacman.direction.y === -1) {
+                // Menghadap atas
+                rotation = -Math.PI / 2;
+            } else if (pacman.direction.y === 1) {
+                // Menghadap bawah
+                rotation = Math.PI / 2;
+            } else {
+                // Default menghadap kanan jika tidak bergerak
+                rotation = 0;
+            }
+            
+            // Gambar Pac-Man dengan mulut mengikuti arah
+            const startAngle = rotation + mouthOpen;
+            const endAngle = rotation + (Math.PI * 2 - mouthOpen * 2);
+            
+            ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+            ctx.lineTo(centerX, centerY);
+            ctx.fill();
+        }
+
+        // Fungsi untuk menggambar semua Ghost
+        function drawGhosts() {
+            ghosts.forEach(ghost => {
+                ctx.fillStyle = ghost.color;
+                const centerX = ghost.x * CELL_SIZE + CELL_SIZE / 2;
+                const centerY = ghost.y * CELL_SIZE + CELL_SIZE / 2;
+                const radius = CELL_SIZE / 2 - 2;
+                
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, Math.PI, 0, false);
+                ctx.rect(centerX - radius, centerY, radius * 2, radius);
+                ctx.fill();
+                
+                // Mata ghost
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.arc(centerX - radius / 2, centerY - radius / 2, 3, 0, Math.PI * 2);
+                ctx.arc(centerX + radius / 2, centerY - radius / 2, 3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(centerX - radius / 2, centerY - radius / 2, 1.5, 0, Math.PI * 2);
+                ctx.arc(centerX + radius / 2, centerY - radius / 2, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // Fungsi untuk memeriksa apakah posisi valid (tidak ada dinding)
+        function isValidPosition(x, y) {
+            if (x < 0 || x >= COLS || y < 0 || y >= ROWS) {
+                return false;
+            }
+            const gx = Math.floor(x);
+            const gy = Math.floor(y);
+            return walls[gy] && walls[gy][gx] === 0;
+        }
+
+        // Fungsi untuk menghitung jumlah jalur keluar dari suatu posisi
+        function countAvailablePaths(x, y) {
+            const directions = [
+                { x: 1, y: 0 },
+                { x: -1, y: 0 },
+                { x: 0, y: 1 },
+                { x: 0, y: -1 }
+            ];
+            
+            let count = 0;
+            directions.forEach(dir => {
+                if (isValidPosition(x + dir.x, y + dir.y)) {
+                    count++;
+                }
+            });
+            return count;
+        }
+
+        // Fungsi untuk memeriksa apakah posisi adalah persimpangan
+        function isIntersection(x, y) {
+            return countAvailablePaths(x, y) > 2;
+        }
+
+        // Fungsi untuk update posisi Pac-Man dengan pusat tile sebagai acuan
+        function updatePacman() {
+            const speed = 0.08;
+
+            const centerX = Math.round(pacman.x);
+            const centerY = Math.round(pacman.y);
+            const isCentered =
+                Math.abs(pacman.x - centerX) < 0.1 &&
+                Math.abs(pacman.y - centerY) < 0.1;
+
+            // Terapkan input arah jika di tengah tile
+            if (isCentered && (pacman.nextDirection.x !== 0 || pacman.nextDirection.y !== 0)) {
+                const tx = centerX + pacman.nextDirection.x;
+                const ty = centerY + pacman.nextDirection.y;
+
+                if (isValidPosition(tx, ty)) {
+                    pacman.direction = { ...pacman.nextDirection };
+                    pacman.nextDirection = { x: 0, y: 0 };
+                }
+            }
+
+            // Bergerak
+            if (pacman.direction.x !== 0 || pacman.direction.y !== 0) {
+                const newX = pacman.x + pacman.direction.x * speed;
+                const newY = pacman.y + pacman.direction.y * speed;
+
+                if (isValidPosition(newX, newY)) {
+                    pacman.x = newX;
+                    pacman.y = newY;
+                } else if (isCentered) {
+                    pacman.x = centerX;
+                    pacman.y = centerY;
+                    pacman.direction = { x: 0, y: 0 };
+                }
+            }
+
+            // Makan pellet
+            pellets = pellets.filter(p => {
+                if (p.x === centerX && p.y === centerY) {
+                    score += 10;
+                    scoreElement.textContent = 'Skor: ' + score;
+                    return false;
+                }
+                return true;
+            });
+        }
+
+        // Fungsi untuk update posisi semua Ghost dengan AI sederhana
+        function updateGhosts() {
+            ghosts.forEach(ghost => {
+                const ghostGridX = Math.floor(ghost.x);
+                const ghostGridY = Math.floor(ghost.y);
+                
+                // Jika ghost berada di tengah cell, pilih arah baru
+                if (Math.abs(ghost.x - ghostGridX) < 0.15 && Math.abs(ghost.y - ghostGridY) < 0.15) {
+                    const directions = [
+                        { x: 1, y: 0 },
+                        { x: -1, y: 0 },
+                        { x: 0, y: 1 },
+                        { x: 0, y: -1 }
+                    ];
+                    
+                    // Cari arah yang valid (hindari kembali ke arah sebelumnya)
+                    const validDirections = directions.filter(dir => {
+                        const newX = ghostGridX + dir.x;
+                        const newY = ghostGridY + dir.y;
+                        return isValidPosition(newX, newY) && 
+                                !(dir.x === -ghost.direction.x && dir.y === -ghost.direction.y);
+                    });
+                    
+                    if (validDirections.length > 0) {
+                        // Pilih arah acak dari yang valid untuk terus berkeliling
+                        ghost.direction = validDirections[Math.floor(Math.random() * validDirections.length)];
+                    } else {
+                        // Jika tidak ada arah valid, balik arah
+                        ghost.direction = { x: -ghost.direction.x, y: -ghost.direction.y };
+                    }
+                }
+                
+                // Gerakkan ghost
+                const newX = ghost.x + ghost.direction.x * ghost.speed;
+                const newY = ghost.y + ghost.direction.y * ghost.speed;
+                
+                if (isValidPosition(newX, newY)) {
+                    ghost.x = newX;
+                    ghost.y = newY;
+                } else {
+                    // Jika menabrak dinding, snap ke grid dan pilih arah baru
+                    ghost.x = Math.round(ghost.x);
+                    ghost.y = Math.round(ghost.y);
+                    const directions = [
+                        { x: 1, y: 0 },
+                        { x: -1, y: 0 },
+                        { x: 0, y: 1 },
+                        { x: 0, y: -1 }
+                    ];
+                    const validDirections = directions.filter(dir => {
+                        const checkX = Math.round(ghost.x) + dir.x;
+                        const checkY = Math.round(ghost.y) + dir.y;
+                        return isValidPosition(checkX, checkY);
+                    });
+                    if (validDirections.length > 0) {
+                        ghost.direction = validDirections[Math.floor(Math.random() * validDirections.length)];
+                    }
+                }
+            });
+        }
+
+        // Fungsi untuk memeriksa collision antara Pac-Man dan semua Ghost
+        function checkCollision() {
+            ghosts.forEach(ghost => {
+                const distance = Math.sqrt(
+                    Math.pow(pacman.x - ghost.x, 2) + 
+                    Math.pow(pacman.y - ghost.y, 2)
+                );
+                
+                if (distance < 0.8) {
+                    gameRunning = false;
+                    alert('Game Over! Skor akhir: ' + score);
+                    resetGame();
+                }
+            });
+        }
+
+        // Fungsi untuk reset game
+        function resetGame() {
+            score = 0;
+            scoreElement.textContent = 'Skor: 0';
+            pacman.x = 1;
+            pacman.y = 1;
+            pacman.direction = { x: 0, y: 0 };
+            pacman.nextDirection = { x: 0, y: 0 };
+            
+            // Reset semua ghosts ke posisi awal mereka
+            ghosts = [
+                {
+                    x: 18,
+                    y: 18,
+                    direction: { x: -1, y: 0 },
+                    speed: 0.04,
+                    color: '#FF0000'
+                },
+                {
+                    x: 1,
+                    y: 18,
+                    direction: { x: 1, y: 0 },
+                    speed: 0.04,
+                    color: '#FF00FF'
+                },
+                {
+                    x: 18,
+                    y: 1,
+                    direction: { x: -1, y: 0 },
+                    speed: 0.04,
+                    color: '#00FFFF'
+                },
+                {
+                    x: 9,
+                    y: 9,
+                    direction: { x: 0, y: 1 },
+                    speed: 0.04,
+                    color: '#FFA500'
+                }
+            ];
+            
+            initPellets();
+            gameRunning = true;
+        }
+
+        // Event listener untuk keyboard
+        document.addEventListener('keydown', (e) => {
+            if (!gameRunning) return;
+            
+            switch(e.key) {
+                case 'ArrowUp':
+                    pacman.nextDirection = { x: 0, y: -1 };
+                    e.preventDefault();
+                    break;
+                case 'ArrowDown':
+                    pacman.nextDirection = { x: 0, y: 1 };
+                    e.preventDefault();
+                    break;
+                case 'ArrowLeft':
+                    pacman.nextDirection = { x: -1, y: 0 };
+                    e.preventDefault();
+                    break;
+                case 'ArrowRight':
+                    pacman.nextDirection = { x: 1, y: 0 };
+                    e.preventDefault();
+                    break;
+            }
+        });
+
+        // Fungsi utama game loop
+        function gameLoop() {
+            if (gameRunning) {
+                // Clear canvas
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                // Update posisi
+                updatePacman();
+                updateGhosts();
+                checkCollision();
+                
+                // Gambar semua elemen
+                drawWalls();
+                drawPellets();
+                drawGhosts();
+                drawPacman();
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Inisialisasi dan mulai game
+        initPellets();
+        gameLoop();
+    </script>
+</body>
+</html>
+
